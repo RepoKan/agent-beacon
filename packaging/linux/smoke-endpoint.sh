@@ -64,8 +64,12 @@ echo "Building temporary beacon..."
 # stdin comes from /dev/null so this behaves the same whether a developer runs it from a terminal
 # or CI runs it headless. `endpoint install --user` is the one command here that would otherwise
 # prompt for onboarding on a tty and hang the smoke test.
+#
+# XDG_CONFIG_HOME is pinned to the temporary HOME because OpenCode, Cursor and several other
+# harnesses root their config at $XDG_CONFIG_HOME when it is set -- and CI runners set it, which
+# would put the OpenCode plugin in the runner's real home instead of this test's.
 run_beacon() {
-  HOME="$HOME_DIR" "$BEACON_BIN" "$@" </dev/null
+  HOME="$HOME_DIR" XDG_CONFIG_HOME="$HOME_DIR/.config" "$BEACON_BIN" "$@" </dev/null
 }
 
 echo "Installing endpoint config in temporary HOME..."
@@ -81,9 +85,18 @@ run_beacon endpoint install \
   --otlp-http-port 55318 >"$INSTALL_OUTPUT" 2>&1
 cat "$INSTALL_OUTPUT"
 
-test -f "$HOME_DIR/.beacon/endpoint/config.json"
-test -f "$HOME_DIR/.beacon/endpoint/otelcol.yaml"
-test -f "$LOG_PATH"
+if [ ! -f "$HOME_DIR/.beacon/endpoint/config.json" ]; then
+  echo "install must write the endpoint config to the temporary HOME" >&2
+  exit 1
+fi
+if [ ! -f "$HOME_DIR/.beacon/endpoint/otelcol.yaml" ]; then
+  echo "install must write the collector config to the temporary HOME" >&2
+  exit 1
+fi
+if [ ! -f "$LOG_PATH" ]; then
+  echo "install must create the runtime log at the path it was given" >&2
+  exit 1
+fi
 
 # install reports the service definition it wrote. Take that path rather than re-deriving it, so
 # the assertion is about what the CLI actually did, and assert it exists before asserting that
@@ -146,7 +159,10 @@ fi
 echo "Installing Cursor hooks in temporary HOME..."
 run_beacon endpoint hooks install --harness cursor --user --log-path "$LOG_PATH" >/dev/null
 run_beacon endpoint hooks status --harness cursor --user --log-path "$LOG_PATH" >/dev/null
-test -f "$HOME_DIR/.cursor/hooks.json"
+if [ ! -f "$HOME_DIR/.cursor/hooks.json" ]; then
+  echo "Cursor hooks install must write hooks.json under the temporary HOME" >&2
+  exit 1
+fi
 
 # The installed command passes its settings as flags rather than as an inline BEACON_ENDPOINT_MODE=1
 # prefix, so that prefix is no longer what identifies a Beacon hook. Asserting the log flag and the
@@ -167,8 +183,14 @@ run_beacon endpoint hooks install --harness opencode --user --log-path "$LOG_PAT
 run_beacon endpoint hooks status --harness opencode --user --log-path "$LOG_PATH" >/dev/null
 OPENCODE_PLUGIN="$HOME_DIR/.config/opencode/plugins/beacon.ts"
 OPENCODE_HOOK="$HOME_DIR/.beacon/endpoint/hooks/beacon-hooks"
-test -f "$OPENCODE_PLUGIN"
-test -x "$OPENCODE_HOOK"
+if [ ! -f "$OPENCODE_PLUGIN" ]; then
+  echo "OpenCode plugin install must write $OPENCODE_PLUGIN" >&2
+  exit 1
+fi
+if [ ! -x "$OPENCODE_HOOK" ]; then
+  echo "OpenCode plugin install must leave an executable hook at $OPENCODE_HOOK" >&2
+  exit 1
+fi
 
 if grep -q '__BEACON_' "$OPENCODE_PLUGIN"; then
   echo "OpenCode plugin contains unresolved Beacon placeholders" >&2
@@ -177,7 +199,8 @@ fi
 
 emit_opencode() {
   printf '%s\n' "$1" | \
-    HOME="$HOME_DIR" BEACON_ENDPOINT_MODE=1 BEACON_ENDPOINT_LOG="$LOG_PATH" \
+    HOME="$HOME_DIR" XDG_CONFIG_HOME="$HOME_DIR/.config" \
+    BEACON_ENDPOINT_MODE=1 BEACON_ENDPOINT_LOG="$LOG_PATH" \
     "$OPENCODE_HOOK" --platform opencode opencode-event >/dev/null
 }
 
@@ -200,7 +223,10 @@ if grep '"session":{"id":"ses_smoke"' "$LOG_PATH" | grep -q 'opencode session di
 fi
 
 run_beacon endpoint hooks uninstall --harness opencode --user --log-path "$LOG_PATH" >/dev/null
-test ! -f "$OPENCODE_PLUGIN"
+if [ -e "$OPENCODE_PLUGIN" ]; then
+  echo "OpenCode plugin uninstall must remove $OPENCODE_PLUGIN" >&2
+  exit 1
+fi
 
 echo "Uninstalling endpoint config..."
 run_beacon endpoint uninstall --user --log-path "$LOG_PATH" --keep-logs >/dev/null
@@ -219,7 +245,10 @@ if [ -f "$SERVICE_DEFINITION" ]; then
 fi
 echo "ok: the service definition install wrote was removed"
 
-test -f "$LOG_PATH"
+if [ ! -f "$LOG_PATH" ]; then
+  echo "--keep-logs must preserve the runtime log through uninstall" >&2
+  exit 1
+fi
 
 echo "SKIP: --service none has no scheduler, so the scheduled inventory job assertions did not run:"
 echo "SKIP:   job written with --scheduled and this install's log path, and removed by uninstall."
