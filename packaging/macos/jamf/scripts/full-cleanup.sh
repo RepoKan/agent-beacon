@@ -30,6 +30,16 @@ ok() {
   echo "OK: $*"
 }
 
+# `stat -f` is the macOS spelling. GNU stat writes a filesystem report to stdout and exits
+# nonzero, so `|| true` would leave that report in the variable instead of an empty string.
+# Probe the format first and stop rather than guess.
+require_macos_stat() {
+  if ! stat -f %Lp /dev/null >/dev/null 2>&1; then
+    echo "stat -f is unavailable; this script requires macOS." >&2
+    exit 1
+  fi
+}
+
 backup_file() {
   path="$1"
   [ -e "$path" ] || return 0
@@ -500,6 +510,7 @@ remove_user_beacon_artifacts() {
 }
 
 cleanup_console_user() {
+  require_macos_stat
   console_user="$(stat -f '%Su' /dev/console 2>/dev/null || true)"
   if [ -z "$console_user" ] || [ "$console_user" = "root" ] || [ "$console_user" = "loginwindow" ]; then
     warn "No active console user; skipping active user cleanup"
