@@ -2,8 +2,13 @@
 set -eu
 
 if [ "$(uname -s)" != "Darwin" ]; then
-  echo "Beacon endpoint smoke test is macOS-only; skipping on $(uname -s)."
-  exit 0
+  # Exit 77 is the conventional "skipped" status, and it is deliberately not 0: this script used
+  # to print a note and exit 0 on Linux, which reads as a pass everywhere that only looks at the
+  # exit code while the launchd assertions never ran at all.
+  echo "SKIP: the macOS endpoint smoke test needs launchd and did not run on $(uname -s)." >&2
+  echo "SKIP: a skip is not a pass; nothing was verified here." >&2
+  echo "SKIP: run sh packaging/linux/smoke-endpoint.sh for the assertions that need no launchd." >&2
+  exit 77
 fi
 
 ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"

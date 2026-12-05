@@ -133,6 +133,17 @@ Run the macOS endpoint smoke test:
 sh packaging/macos/smoke-endpoint.sh
 ```
 
+Run the Linux endpoint smoke test, which covers the same install/status/hook/uninstall
+assertions without needing launchd:
+
+```bash
+sh packaging/linux/smoke-endpoint.sh
+```
+
+Each smoke test exits 77 when the host cannot run it (the macOS one on Linux, the Linux
+one on macOS). That is a skip, not a pass and not a failure, so run the one that matches
+your host.
+
 ## Validation Before PRs
 
 Run the checks that match your change. For shared behavior, public CLI behavior,
@@ -147,7 +158,8 @@ cd collector-builder/exporter/beaconjsonexporter && go test ./...
 cd pkg/asymptoteobserve && go test ./...
 cd beacon-sandbox && go test ./...
 sh packaging/macos/test-endpoint-scripts.sh
-sh packaging/macos/smoke-endpoint.sh
+sh packaging/macos/smoke-endpoint.sh   # 77 = skipped, not run on this host
+sh packaging/linux/smoke-endpoint.sh   # 77 = skipped, not run on this host
 ```
 
 The npm and bun subprojects are separate from the Go modules. Run the ones your
