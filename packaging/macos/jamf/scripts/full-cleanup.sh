@@ -40,6 +40,14 @@ require_macos_stat() {
   fi
 }
 
+# The console-user lookup below needs macOS stat. Check it before any teardown rather than
+# part-way through, so a missing format leaves the install untouched. Cleaning all users does
+# not look up the console user, so that path skips the probe.
+case "$BEACON_CLEAN_ALL_USERS" in
+  1|true|TRUE|yes|YES) ;;
+  *) require_macos_stat ;;
+esac
+
 backup_file() {
   path="$1"
   [ -e "$path" ] || return 0
@@ -510,7 +518,6 @@ remove_user_beacon_artifacts() {
 }
 
 cleanup_console_user() {
-  require_macos_stat
   console_user="$(stat -f '%Su' /dev/console 2>/dev/null || true)"
   if [ -z "$console_user" ] || [ "$console_user" = "root" ] || [ "$console_user" = "loginwindow" ]; then
     warn "No active console user; skipping active user cleanup"

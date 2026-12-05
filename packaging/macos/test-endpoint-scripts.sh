@@ -210,9 +210,17 @@ fi
 
 # Same guard on the script that runs without `set -e`: it must not carry a GNU stat report on
 # into the console-user cleanup as if it were a user name.
-if PATH="$GNU_STAT_BIN:$PATH" \
+: >"$FULL_CLEANUP_ARGS"
+# The full-cleanup run gets the same stubs and test labels as the run above, so a host with
+# Beacon installed is never touched even though the probe now refuses before teardown starts.
+if PATH="$GNU_STAT_BIN:$FULL_CLEANUP_BIN:$PATH" \
   BEACON_BIN="$FULL_CLEANUP_BEACON" \
   BEACON_KEEP_LOGS=1 \
+  COLLECTOR_LABEL=com.test.gnu-stat.beacon.collector \
+  UPDATER_LABEL=com.test.gnu-stat.beacon.updater \
+  S3_FORWARDER_LABEL=com.test.gnu-stat.beacon.s3 \
+  GCS_FORWARDER_LABEL=com.test.gnu-stat.beacon.gcs \
+  FALCON_FORWARDER_LABEL=com.test.gnu-stat.beacon.falcon \
   RUNTIME_DIR="$TMP_DIR/gnu-stat-runtime" \
   SYSTEM_CONFIG_DIR="$TMP_DIR/gnu-stat-config" \
   OPT_BEACON_DIR="$TMP_DIR/gnu-stat-opt" \
@@ -222,6 +230,10 @@ if PATH="$GNU_STAT_BIN:$PATH" \
 fi
 if ! grep -q 'requires macOS' "$TMP_DIR/gnu-stat-cleanup-stderr"; then
   echo "full cleanup should say why it refused to run without stat -f" >&2
+  exit 1
+fi
+if [ -s "$FULL_CLEANUP_ARGS" ]; then
+  echo "full cleanup should check stat -f before it uninstalls anything: $(cat "$FULL_CLEANUP_ARGS")" >&2
   exit 1
 fi
 
