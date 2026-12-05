@@ -16,6 +16,24 @@ trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 BEACON_FORWARDER_LOG_DIR="$TMP_DIR/forwarder-logs"
 export BEACON_FORWARDER_LOG_DIR
 
+# A file's permission bits, in the spelling this host's stat understands. GNU stat reads `-f` as
+# "filesystem", prints that report to stdout and only then exits non-zero, so a plain
+# `stat -f %Lp "$file" || stat -c %a "$file"` splices the report onto the mode it compares.
+# Probe which spelling exists instead of falling back through a failed command's output.
+file_mode() {
+  if stat -f %Lp /dev/null >/dev/null 2>&1; then
+    stat -f %Lp "$1"
+  else
+    stat -c %a "$1"
+  fi
+}
+printf '' >"$TMP_DIR/mode-probe"
+chmod 640 "$TMP_DIR/mode-probe"
+if [ "$(file_mode "$TMP_DIR/mode-probe")" != 640 ]; then
+  echo "file_mode should report 640 for a file with mode 640" >&2
+  exit 1
+fi
+
 sh -n "$INSTALL_SCRIPT"
 sh -n "$UNINSTALL_SCRIPT"
 sh -n "$PKG_BUILD_SCRIPT"
@@ -1216,7 +1234,7 @@ run_repair_hooks || {
 }
 for entry in runtime.jsonl:666 runtime.jsonl.lock:666 inventory_state.jsonl:644 inventory_state.jsonl.lock:644 inventory-state.json:644 inventory-state.json.lock:644; do
   file="$REPAIR_HOOKS_LOGS/${entry%%:*}"
-  if [ ! -f "$file" ] || [ "$(stat -f %Lp "$file" 2>/dev/null || stat -c %a "$file")" != "${entry##*:}" ]; then
+  if [ ! -f "$file" ] || [ "$(file_mode "$file")" != "${entry##*:}" ]; then
     echo "repair-hooks should prepare $file with mode ${entry##*:}" >&2
     exit 1
   fi
@@ -1256,7 +1274,7 @@ run_repair_hooks || {
 }
 REPAIR_HOOKS_LOGS="$REPAIR_HOOKS_LOGS_SHARED"
 for file in runtime.jsonl runtime.jsonl.lock; do
-  if [ "$(stat -f %Lp "$REPAIR_HOOKS_RESTRICTED/$file" 2>/dev/null || stat -c %a "$REPAIR_HOOKS_RESTRICTED/$file")" != 640 ]; then
+  if [ "$(file_mode "$REPAIR_HOOKS_RESTRICTED/$file")" != 640 ]; then
     echo "repair-hooks changed the mode of the restricted $file" >&2
     exit 1
   fi
