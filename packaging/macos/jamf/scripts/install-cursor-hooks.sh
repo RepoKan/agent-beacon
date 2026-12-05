@@ -5,7 +5,18 @@ BEACON_BIN="${BEACON_BIN:-/opt/beacon/bin/beacon}"
 HOOK_HARNESSES="${BEACON_HOOK_HARNESSES:-${4:-cursor}}"
 HOOK_LEVEL="${BEACON_HOOK_LEVEL:-${5:-user}}"
 HOOK_LOG_PATH="${BEACON_HOOK_LOG_PATH:-${6:-/var/log/beacon-agent/runtime.jsonl}}"
-CONSOLE_USER="$(stat -f %Su /dev/console 2>/dev/null || echo "")"
+# `stat -f` is the macOS spelling. GNU stat writes a filesystem report to stdout and exits
+# nonzero, so `|| echo ""` would capture that report as if it were the console user's name.
+# Probe the format first and stop rather than guess.
+require_macos_stat() {
+  if ! stat -f %Lp /dev/null >/dev/null 2>&1; then
+    echo "stat -f is unavailable; this script requires macOS." >&2
+    exit 1
+  fi
+}
+
+require_macos_stat
+CONSOLE_USER="$(stat -f %Su /dev/console 2>/dev/null || true)"
 
 if [ -z "$CONSOLE_USER" ] || [ "$CONSOLE_USER" = "root" ] || [ "$CONSOLE_USER" = "loginwindow" ]; then
   echo "No interactive console user found for Cursor hook installation." >&2
