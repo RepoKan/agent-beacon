@@ -35,7 +35,8 @@ cd cli/beacon-hooks && go test ./...
 cd collector-builder/exporter/beaconjsonexporter && go test ./...
 cd pkg/asymptoteobserve && go test ./...
 sh packaging/macos/test-endpoint-scripts.sh
-sh packaging/macos/smoke-endpoint.sh
+# Endpoint smoke test for this host; the other host's script exits 77 (skipped).
+if [ "$(uname -s)" = Darwin ]; then sh packaging/macos/smoke-endpoint.sh; else sh packaging/linux/smoke-endpoint.sh; fi
 ```
 
 Each directory above is a separate Go module; run Go commands from inside the module you are
