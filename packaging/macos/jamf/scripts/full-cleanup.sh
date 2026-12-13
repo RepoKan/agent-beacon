@@ -30,6 +30,24 @@ ok() {
   echo "OK: $*"
 }
 
+# `stat -f` is the macOS spelling. GNU stat writes a filesystem report to stdout and exits
+# nonzero, so `|| true` would leave that report in the variable instead of an empty string.
+# Probe the format first and stop rather than guess.
+require_macos_stat() {
+  if ! stat -f %Lp /dev/null >/dev/null 2>&1; then
+    echo "stat -f is unavailable; this script requires macOS." >&2
+    exit 1
+  fi
+}
+
+# The console-user lookup below needs macOS stat. Check it before any teardown rather than
+# part-way through, so a missing format leaves the install untouched. Cleaning all users does
+# not look up the console user, so that path skips the probe.
+case "$BEACON_CLEAN_ALL_USERS" in
+  1|true|TRUE|yes|YES) ;;
+  *) require_macos_stat ;;
+esac
+
 backup_file() {
   path="$1"
   [ -e "$path" ] || return 0

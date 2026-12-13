@@ -125,6 +125,10 @@ The smoke test builds a temporary Beacon binary, uses a temporary `HOME`, runs a
 user-mode install with `--no-start`, validates status/Wazuh output, installs
 Cursor hooks, and uninstalls while preserving the runtime log for assertions.
 
+On a host that is not macOS the script writes a `SKIP:` report and exits 77. A
+skip is not a pass: none of the launchd assertions ran. For the assertions that
+need no launchd, run `sh packaging/linux/smoke-endpoint.sh` instead.
+
 ## MDM Deployment Model
 
 Use the signed and notarized `.pkg` as the base deployment artifact. The package

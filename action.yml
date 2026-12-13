@@ -7,7 +7,7 @@ branding:
 
 inputs:
   mode:
-    description: "How to run Beacon CI telemetry: 'exec' (default), 'start', or 'finish'."
+    description: "How to run Beacon: 'exec' (default), 'start', 'finish', or 'scan' (run threat rules over a log and gate on severity)."
     required: false
     default: "exec"
   command:
@@ -75,6 +75,29 @@ inputs:
       own artifact. Set a distinct name for each use of this action in one job.
     required: false
     default: beacon-runtime-log-${{ github.job }}-${{ strategy.job-index }}
+  scan-log-path:
+    description: >-
+      Path to a Beacon runtime JSONL log to scan. Required when mode is 'scan'.
+      Typically the log-path output of a previous run of this action, or an
+      artifact downloaded from another job.
+    required: false
+    default: ""
+  scan-min-severity:
+    description: "Only report findings at or above this severity (info|low|medium|high|critical)."
+    required: false
+    default: ""
+  scan-fail-on:
+    description: "Exit non-zero if any finding is at or above this severity (info|low|medium|high|critical)."
+    required: false
+    default: "high"
+  scan-rules:
+    description: "Optional directory of threat rules to use instead of the installed store."
+    required: false
+    default: ""
+  scan-json:
+    description: "Emit scan findings as JSON."
+    required: false
+    default: "true"
 
 outputs:
   log-path:
@@ -275,6 +298,45 @@ runs:
             fi
           done
         fi
+        "${BEACON_BIN}" "${args[@]}"
+
+    - name: Scan Beacon runtime log
+      id: scan
+      if: ${{ inputs.mode == 'scan' }}
+      shell: bash
+      env:
+        BEACON_BIN: ${{ steps.resolve.outputs.beacon-bin }}
+        INPUT_LOG_PATH: ${{ inputs.scan-log-path }}
+        INPUT_MIN_SEVERITY: ${{ inputs.scan-min-severity }}
+        INPUT_FAIL_ON: ${{ inputs.scan-fail-on }}
+        INPUT_RULES: ${{ inputs.scan-rules }}
+        INPUT_JSON: ${{ inputs.scan-json }}
+      run: |
+        set -euo pipefail
+
+        if [ -z "${INPUT_LOG_PATH}" ]; then
+          echo "::error::input 'scan-log-path' is required when mode is 'scan'"
+          exit 1
+        fi
+        if [ ! -f "${INPUT_LOG_PATH}" ]; then
+          echo "::error::scan log not found: ${INPUT_LOG_PATH}"
+          exit 1
+        fi
+
+        args=(scan --log-path "${INPUT_LOG_PATH}")
+        if [ -n "${INPUT_MIN_SEVERITY}" ]; then
+          args+=(--min-severity "${INPUT_MIN_SEVERITY}")
+        fi
+        if [ -n "${INPUT_FAIL_ON}" ]; then
+          args+=(--fail-on "${INPUT_FAIL_ON}")
+        fi
+        if [ -n "${INPUT_RULES}" ]; then
+          args+=(--rules "${INPUT_RULES}")
+        fi
+        if [ "${INPUT_JSON}" = "true" ]; then
+          args+=(--json)
+        fi
+
         "${BEACON_BIN}" "${args[@]}"
 
     - name: Upload Beacon telemetry

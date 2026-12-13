@@ -464,6 +464,11 @@ jobs:
       - name: Test observe SDK and threat rules on Linux
         working-directory: pkg/asymptoteobserve
         run: go test ./...
+      # The assertions in packaging/macos/smoke-endpoint.sh that need no launchd: a real user-mode
+      # install, status and destination output, a hook round trip, and an uninstall. Last because
+      # it rebuilds the embedded hooks binary for this host.
+      - name: Endpoint install smoke test on Linux
+        run: sh packaging/linux/smoke-endpoint.sh
 
   # Runs the unit suites on a real Windows runner. The cross-build matrix proves the code compiles
   # for windows/amd64; this proves the per-OS implementations behave -- file locking through

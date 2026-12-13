@@ -51,6 +51,25 @@ For copied runtime logs or artifacts, point the scan at the file explicitly:
 beacon scan --log-path ./beacon-runtime.jsonl --json --fail-on high
 ```
 
+## GitHub Actions gate
+
+Use the repository's composite action in `scan` mode to gate a workflow on a
+Beacon runtime log (for example, one produced by an earlier `exec` run or
+downloaded from another job):
+
+```yaml title="Gate a workflow on high-severity findings"
+- uses: asymptote-labs/agent-beacon@main
+  with:
+    mode: scan
+    scan-log-path: ${{ steps.telemetry.outputs.log-path }}
+    scan-fail-on: high
+    scan-json: "true"
+```
+
+The step exits non-zero when a finding reaches `scan-fail-on`, failing the job.
+Set `scan-min-severity` to narrow the printed output without weakening the gate,
+and `scan-rules` to point at a directory of rules instead of the installed store.
+
 ## Related
 
 <Columns cols={2}>

@@ -16,6 +16,35 @@ trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 BEACON_FORWARDER_LOG_DIR="$TMP_DIR/forwarder-logs"
 export BEACON_FORWARDER_LOG_DIR
 
+# A file's permission bits, in the spelling this host's stat understands. GNU stat reads `-f` as
+# "filesystem", prints that report to stdout and only then exits non-zero, so a plain
+# `stat -f %Lp "$file" || stat -c %a "$file"` splices the report onto the mode it compares.
+# Probe which spelling exists instead of falling back through a failed command's output.
+file_mode() {
+  if stat -f %Lp /dev/null >/dev/null 2>&1; then
+    stat -f %Lp "$1"
+  else
+    stat -c %a "$1"
+  fi
+}
+printf '' >"$TMP_DIR/mode-probe"
+chmod 640 "$TMP_DIR/mode-probe"
+if [ "$(file_mode "$TMP_DIR/mode-probe")" != 640 ]; then
+  echo "file_mode should report 640 for a file with mode 640" >&2
+  exit 1
+fi
+
+# A stat that behaves like GNU's: it writes a filesystem report to stdout and exits nonzero.
+# Scripts that ask it for the console user must refuse rather than capture that report.
+GNU_STAT_BIN="$TMP_DIR/gnu-stat-bin"
+mkdir -p "$GNU_STAT_BIN"
+cat >"$GNU_STAT_BIN/stat" <<'STUB'
+#!/bin/sh
+printf '  File: "%s"\n    ID: 0 Namelen: 255 Type: overlayfs\n' "${3:-/dev/null}"
+exit 1
+STUB
+chmod +x "$GNU_STAT_BIN/stat"
+
 sh -n "$INSTALL_SCRIPT"
 sh -n "$UNINSTALL_SCRIPT"
 sh -n "$PKG_BUILD_SCRIPT"
@@ -56,6 +85,7 @@ STUB
 cat >"$FULL_CLEANUP_BIN/stat" <<'STUB'
 #!/bin/sh
 case "$*" in
+  *%Lp*) echo 755 ;;
   *"/dev/console"*) echo loginwindow ;;
   *) /usr/bin/stat "$@" ;;
 esac
@@ -132,6 +162,7 @@ ln -s "$FULL_CLEANUP_SENTINEL" "$FULL_CLEANUP_HOME/.cursor/hooks.json"
 cat >"$FULL_CLEANUP_USER_BIN/stat" <<'STUB'
 #!/bin/sh
 case "$*" in
+  *%Lp*) echo 755 ;;
   *"/dev/console"*) echo cleanupuser ;;
   *) /usr/bin/stat "$@" ;;
 esac
@@ -174,6 +205,35 @@ fi
 if grep -q '54317' "$FULL_CLEANUP_HOME/.codex/config.toml" ||
    ! grep -q '59999' "$FULL_CLEANUP_HOME/.codex/config.toml"; then
   echo "full cleanup should remove only Codex OTLP blocks matching installed Beacon ports" >&2
+  exit 1
+fi
+
+# Same guard on the script that runs without `set -e`: it must not carry a GNU stat report on
+# into the console-user cleanup as if it were a user name.
+: >"$FULL_CLEANUP_ARGS"
+# The full-cleanup run gets the same stubs and test labels as the run above, so a host with
+# Beacon installed is never touched even though the probe now refuses before teardown starts.
+if PATH="$GNU_STAT_BIN:$FULL_CLEANUP_BIN:$PATH" \
+  BEACON_BIN="$FULL_CLEANUP_BEACON" \
+  BEACON_KEEP_LOGS=1 \
+  COLLECTOR_LABEL=com.test.gnu-stat.beacon.collector \
+  UPDATER_LABEL=com.test.gnu-stat.beacon.updater \
+  S3_FORWARDER_LABEL=com.test.gnu-stat.beacon.s3 \
+  GCS_FORWARDER_LABEL=com.test.gnu-stat.beacon.gcs \
+  FALCON_FORWARDER_LABEL=com.test.gnu-stat.beacon.falcon \
+  RUNTIME_DIR="$TMP_DIR/gnu-stat-runtime" \
+  SYSTEM_CONFIG_DIR="$TMP_DIR/gnu-stat-config" \
+  OPT_BEACON_DIR="$TMP_DIR/gnu-stat-opt" \
+  "$FULL_CLEANUP_SCRIPT" >/dev/null 2>"$TMP_DIR/gnu-stat-cleanup-stderr"; then
+  echo "full cleanup should fail when stat -f is unavailable" >&2
+  exit 1
+fi
+if ! grep -q 'requires macOS' "$TMP_DIR/gnu-stat-cleanup-stderr"; then
+  echo "full cleanup should say why it refused to run without stat -f" >&2
+  exit 1
+fi
+if [ -s "$FULL_CLEANUP_ARGS" ]; then
+  echo "full cleanup should check stat -f before it uninstalls anything: $(cat "$FULL_CLEANUP_ARGS")" >&2
   exit 1
 fi
 
@@ -404,6 +464,24 @@ case "$HOOK_ARGS" in
     exit 1
     ;;
 esac
+
+# A GNU stat writes a filesystem report to stdout and exits nonzero. A `|| echo ""` fallback
+# would capture that report as the console user's name, so the script must stop instead.
+if BEACON_BIN="$STUB_BIN" \
+  PATH="$GNU_STAT_BIN:$PATH" \
+  STUB_LOG="$TMP_DIR/gnu-stat-hook-args" \
+  "$ROOT_DIR/packaging/macos/jamf/scripts/install-cursor-hooks.sh" 2>"$TMP_DIR/gnu-stat-hook-stderr"; then
+  echo "install-cursor-hooks should fail when stat -f is unavailable" >&2
+  exit 1
+fi
+if ! grep -q 'requires macOS' "$TMP_DIR/gnu-stat-hook-stderr"; then
+  echo "install-cursor-hooks should say why it refused to run without stat -f" >&2
+  exit 1
+fi
+if [ -e "$TMP_DIR/gnu-stat-hook-args" ]; then
+  echo "install-cursor-hooks should not install hooks when stat -f is unavailable" >&2
+  exit 1
+fi
 
 BEACON_BIN="$STUB_BIN" \
 STUB_LOG="$STUB_LOG" \
@@ -1214,9 +1292,26 @@ run_repair_hooks || {
   echo "repair-hooks should succeed with a console user" >&2
   exit 1
 }
+# A GNU stat cannot name the console user; it must refuse rather than carry its filesystem
+# report on as a user name.
+if PATH="$GNU_STAT_BIN:$REPAIR_HOOKS_BIN:$PATH" \
+  REPAIR_HOOKS_CALLS="$TMP_DIR/gnu-stat-repair-calls" \
+  REPAIR_HOOKS_HOME="$REPAIR_HOOKS_HOME" \
+  BEACON_BIN="$REPAIR_HOOKS_BIN/beacon" \
+  BEACON_COLLECTOR="$REPAIR_HOOKS_BIN/beacon-otelcol" \
+  BEACON_RUNTIME_LOG="$TMP_DIR/gnu-stat-repair-logs/runtime.jsonl" \
+  bash "$ROOT_DIR/packaging/macos/jamf/claude/common/repair-hooks.sh" \
+    >/dev/null 2>"$TMP_DIR/gnu-stat-repair-stderr"; then
+  echo "repair-hooks should fail when stat -f is unavailable" >&2
+  exit 1
+fi
+if ! grep -q 'requires macOS' "$TMP_DIR/gnu-stat-repair-stderr"; then
+  echo "repair-hooks should say why it refused to run without stat -f" >&2
+  exit 1
+fi
 for entry in runtime.jsonl:666 runtime.jsonl.lock:666 inventory_state.jsonl:644 inventory_state.jsonl.lock:644 inventory-state.json:644 inventory-state.json.lock:644; do
   file="$REPAIR_HOOKS_LOGS/${entry%%:*}"
-  if [ ! -f "$file" ] || [ "$(stat -f %Lp "$file" 2>/dev/null || stat -c %a "$file")" != "${entry##*:}" ]; then
+  if [ ! -f "$file" ] || [ "$(file_mode "$file")" != "${entry##*:}" ]; then
     echo "repair-hooks should prepare $file with mode ${entry##*:}" >&2
     exit 1
   fi
@@ -1256,7 +1351,7 @@ run_repair_hooks || {
 }
 REPAIR_HOOKS_LOGS="$REPAIR_HOOKS_LOGS_SHARED"
 for file in runtime.jsonl runtime.jsonl.lock; do
-  if [ "$(stat -f %Lp "$REPAIR_HOOKS_RESTRICTED/$file" 2>/dev/null || stat -c %a "$REPAIR_HOOKS_RESTRICTED/$file")" != 640 ]; then
+  if [ "$(file_mode "$REPAIR_HOOKS_RESTRICTED/$file")" != 640 ]; then
     echo "repair-hooks changed the mode of the restricted $file" >&2
     exit 1
   fi

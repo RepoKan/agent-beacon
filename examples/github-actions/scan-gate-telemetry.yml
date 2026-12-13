@@ -1,0 +1,36 @@
+# Reference workflow that captures telemetry and then gates the job on a
+# high-severity Beacon scan of the resulting runtime log.
+#
+# This file lives under examples/ (not .github/workflows/) so it is a
+# reference only and does not run in this repository.
+# Replace <tag> with the Beacon release tag you want to run.
+
+name: Beacon scan gate
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  telemetry-and-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Claude with Beacon telemetry
+        id: telemetry
+        uses: asymptote-labs/agent-beacon@<tag>
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        with:
+          command: claude --print "Summarize the changes in this pull request"
+          upload-artifact: "true"
+
+      - name: Gate on high-severity findings
+        uses: asymptote-labs/agent-beacon@<tag>
+        with:
+          mode: scan
+          scan-log-path: ${{ steps.telemetry.outputs.log-path }}
+          scan-fail-on: high
+          scan-min-severity: info
+          scan-json: "true"
